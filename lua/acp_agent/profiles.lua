@@ -74,6 +74,9 @@ function M.claude(opts)
     session_meta = meta,
     dir = opts.dir,
     format = opts.format,
+    -- Where Claude keeps this account's own copy of its sessions
+    -- (session_files.claude_files(), for :AcpAgent delete).
+    claude_dir = vim.fs.normalize(opts.config_dir or (opts.env or {}).CLAUDE_CONFIG_DIR or '~/.claude'),
   }
 end
 

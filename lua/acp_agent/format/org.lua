@@ -72,6 +72,17 @@ function M.metadata_set(lines, key, value)
   return result
 end
 
+--- The header `lines` without the `#+key:` line (any case), if there is one.
+function M.metadata_remove(lines, key)
+  local result = vim.list_slice(lines, 1, #lines)
+  for index = M.metadata_end(result), 1, -1 do
+    if result[index]:lower():match('^#%+([%w_]+):') == key then
+      table.remove(result, index)
+    end
+  end
+  return result
+end
+
 function M.metadata_read(lines)
   local fields = {}
   for i = 1, M.metadata_end(lines) do

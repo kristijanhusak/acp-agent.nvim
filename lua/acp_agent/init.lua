@@ -23,6 +23,8 @@ local session = require('acp_agent.session')
 local history = require('acp_agent.history')
 local trust = require('acp_agent.trust')
 local picker = require('acp_agent.picker')
+local session_files = require('acp_agent.session_files')
+local question = require('acp_agent.question')
 
 local M = {}
 local actions = {}
@@ -93,16 +95,8 @@ function actions.new(name)
   end)
 end
 
---- Header fields of a session file (its `#+keyword:` lines), nil
---- for anything that isn't one.
-local function read_frontmatter(file)
-  local fmt = format.for_file(file)
-  local ok, lines = pcall(vim.fn.readfile, file, '', 12)
-  if not (fmt and ok) then
-    return nil
-  end
-  return fmt.metadata_read(lines)
-end
+--- Header fields of a session file, nil for anything that isn't one.
+local read_frontmatter = session_files.read_header
 
 local function resume_file(file)
   local existing = session.find_by_file(file)
@@ -176,42 +170,27 @@ end
 ---@field title string Session title (from the file name for older files)
 ---@field text string Display text: `<label>  <title>  <file name>`
 
---- Session files of every profile, newest first.
-local function resume_items()
-  local dirs = {}
-  for _, name in ipairs(config.profile_names()) do
-    table.insert(dirs, config.session_dir(name))
+--- Session files of every profile, newest first, as picker items. Only those
+--- `keep(fields)` accepts (default: the ones not archived).
+---@param keep? fun(fields: table): boolean
+local function resume_items(keep)
+  keep = keep or function(fields)
+    return not session_files.is_archived(fields)
   end
-  local files, seen = {}, {}
-  for _, dir in ipairs(dirs) do
-    for _, ext in ipairs(format.extensions) do
-      for _, file in ipairs(vim.fn.globpath(dir, '*.' .. ext, false, true)) do
-        if not seen[file] then
-          seen[file] = true
-          table.insert(files, file)
-        end
-      end
-    end
-  end
-  -- Newest first: file names start with the date, folders differ per profile.
-  table.sort(files, function(a, b)
-    return vim.fs.basename(a) > vim.fs.basename(b)
-  end)
   local items = {}
-  for _, file in ipairs(files) do
-    local fields = read_frontmatter(file)
-    if fields then
+  for _, entry in ipairs(session_files.list()) do
+    local fields = entry.fields
+    if keep(fields) then
       local agent_profile = config.profile(fields.agent)
-      local item = {
-        file = file,
-        name = vim.fs.basename(file),
+      table.insert(items, {
+        file = entry.file,
+        name = vim.fs.basename(entry.file),
         agent = fields.agent,
         label = agent_profile and agent_profile.label or fields.agent or '?',
         workdir = fields.cwd,
         created = fields.created,
-        title = (fields.title and fields.title ~= '') and fields.title or title_from_file(file),
-      }
-      table.insert(items, item)
+        title = (fields.title and fields.title ~= '') and fields.title or title_from_file(entry.file),
+      })
     end
   end
   local rows = {}
@@ -224,20 +203,27 @@ local function resume_items()
   return items
 end
 
-function actions.resume()
+--- `:AcpAgent resume [archived]`: resume the session file in the current
+--- buffer, else one from a picker. `archived`: always the picker, of the
+--- archived sessions only; resuming one keeps it archived.
+function actions.resume(arg)
+  local archived = arg == 'archived'
+  if arg and not archived then
+    return notify('unknown argument ' .. arg .. " (only 'archived')", vim.log.levels.ERROR)
+  end
   -- Resume the session file in the current buffer, if it is one.
   local current_file = vim.api.nvim_buf_get_name(0)
-  if current_file ~= '' and read_frontmatter(current_file) then
+  if not archived and current_file ~= '' and read_frontmatter(current_file) then
     return resume_file(current_file)
   end
 
-  local items = resume_items()
+  local items = resume_items(archived and session_files.is_archived or nil)
   if #items == 0 then
-    return notify('no sessions to resume')
+    return notify(archived and 'no archived sessions' or 'no sessions to resume', vim.log.levels.INFO)
   end
 
   picker.select(items, {
-    prompt = 'Resume session',
+    prompt = archived and 'Resume archived session' or 'Resume session',
     kind = 'acp_agent_resume',
     preview = function(item)
       return { file = item.file }
@@ -388,8 +374,200 @@ end
 
 function actions.untrust()
   local dir = trust.key(vim.fn.getcwd())
-  trust.remove(dir)
-  vim.notify('AcpAgent: removed ' .. dir .. ' from trusted folders')
+  if trust.remove(dir) then
+    return vim.notify('AcpAgent: removed ' .. dir .. ' from trusted folders')
+  end
+  local covering = trust.covering(dir)
+  if covering then
+    return notify(('%s is trusted through %s: run :AcpAgent untrust there'):format(dir, covering))
+  end
+  notify(dir .. ' is not trusted', vim.log.levels.INFO)
+end
+
+-- ---------------------------------------------------------------------------
+-- Archiving and deleting sessions (see session_files.lua)
+-- ---------------------------------------------------------------------------
+
+--- The session the current window is about: the chat of the current buffer
+--- or tab, or the session file in the current buffer. Returns its file (nil
+--- before the first prompt) and its running session (if any); nil, nil
+--- when there is none.
+---@return string? file, agent.Session? running
+local function current_target()
+  local running = session.get(vim.b.agent_session or vim.t.agent_session)
+  if running then
+    return running.chat:has_file() and vim.api.nvim_buf_get_name(running.chat.buf) or nil, running
+  end
+  local file = vim.api.nvim_buf_get_name(0)
+  if file ~= '' and session_files.read_header(file) then
+    return file, session.find_by_file(file)
+  end
+end
+
+--- Call `fn(file, running)` for the session an action is about: the one
+--- named by `name` (a completion from session_files.name()), else the
+--- current one, else one picked among the sessions `keep` accepts.
+local function with_target(name, keep, prompt, fn)
+  if name then
+    local file, err = session_files.find(name)
+    if not file then
+      return notify(err, vim.log.levels.ERROR)
+    end
+    return fn(file, session.find_by_file(file))
+  end
+  local file, running = current_target()
+  if running and not file then
+    return notify('this session has no file yet (it is written on the first prompt)')
+  end
+  if file then
+    return fn(file, running)
+  end
+  local items = resume_items(keep)
+  if #items == 0 then
+    return notify('no sessions to choose from', vim.log.levels.INFO)
+  end
+  picker.select(items, {
+    prompt = prompt,
+    kind = 'acp_agent_resume',
+    preview = function(item)
+      return { file = item.file }
+    end,
+  }, function(item)
+    if item then
+      fn(item.file, session.find_by_file(item.file))
+    end
+  end)
+end
+
+local function title_of(file)
+  local fields = session_files.read_header(file) or {}
+  return (fields.title and fields.title ~= '') and fields.title or title_from_file(file)
+end
+
+--- Archive every session not changed for `days` days, after one question.
+local function archive_older(days)
+  local items = session_files.older_than(days)
+  if #items == 0 then
+    return notify(('no sessions without activity for %d days'):format(days), vim.log.levels.INFO)
+  end
+  local context = { ('%d sessions without activity for %d days:'):format(#items, days), '' }
+  for _, item in ipairs(items) do
+    table.insert(context, '- ' .. title_of(item.file) .. '  (' .. item.name .. ')')
+  end
+  question.ask({
+    title = 'Archive old sessions?',
+    context = context,
+    filetype = 'markdown',
+    options = { { label = ('Archive %d sessions'):format(#items), icon = '✓' }, { label = 'Cancel', icon = '✗' } },
+    cancel_index = 2,
+  }, function(result)
+    if not (result and result.index == 1) then
+      return
+    end
+    for _, item in ipairs(items) do
+      session_files.archive(item.file)
+    end
+    notify(('archived %d sessions'):format(#items), vim.log.levels.INFO)
+  end)
+end
+
+--- `:AcpAgent archive [name | older <days>d]`: hide a session from the
+--- resume picker (a header field, the file stays where it is).
+function actions.archive(arg)
+  local days = arg and arg:match('^older%s+(%d+)d?$')
+  if days then
+    return archive_older(tonumber(days))
+  end
+  with_target(
+    arg,
+    function(fields)
+      return not session_files.is_archived(fields)
+    end,
+    'Archive session',
+    function(file)
+      if session_files.is_archived(session_files.read_header(file)) then
+        return notify(title_of(file) .. ' is archived already', vim.log.levels.INFO)
+      end
+      session_files.archive(file)
+      notify(('archived "%s" (:AcpAgent unarchive brings it back)'):format(title_of(file)), vim.log.levels.INFO)
+    end
+  )
+end
+
+--- `:AcpAgent unarchive [name]`: show an archived session in the resume picker again.
+function actions.unarchive(arg)
+  with_target(arg, session_files.is_archived, 'Unarchive session', function(file)
+    if not session_files.is_archived(session_files.read_header(file)) then
+      return notify(title_of(file) .. ' is not archived', vim.log.levels.INFO)
+    end
+    session_files.unarchive(file)
+    notify(('unarchived "%s"'):format(title_of(file)), vim.log.levels.INFO)
+  end)
+end
+
+--- `:AcpAgent delete [name]`: delete a session file after a question, and
+--- Claude's own copy of the session per `delete_claude_session`. A session
+--- that is working or waiting for an answer is never deleted; an idle one is
+--- closed first.
+function actions.delete(arg)
+  with_target(
+    arg,
+    function()
+      return true
+    end,
+    'Delete session',
+    function(file, running)
+      if running and (running.status == 'running' or running.status == 'starting' or running.waiting) then
+        return notify('the session is working: cancel it first (:AcpAgent cancel)')
+      end
+      local fields = session_files.read_header(file) or {}
+      local claude = session_files.claude_files(config.profile(fields.agent or ''), fields.session_id)
+      local setting = config.options.delete_claude_session
+      local context = { title_of(file), '', file }
+      -- `picks[i]`: whether choice i also removes Claude's copy (nil: cancel).
+      local options, picks
+      if #claude == 0 or setting == false then
+        options, picks = { { label = 'Delete', icon = '✓' } }, { false }
+        if #claude > 0 then
+          vim.list_extend(context, { '', "Claude's own copy is kept (delete_claude_session = false)." })
+        end
+      elseif setting == true then
+        options, picks = { { label = "Delete, with Claude's copy", icon = '✓' } }, { true }
+      else
+        options = {
+          { label = "Delete, with Claude's copy", icon = '✓✓' },
+          { label = 'Delete the transcript only', icon = '✓' },
+        }
+        picks = { true, false }
+      end
+      if #claude > 0 and setting ~= false then
+        vim.list_extend(context, { '', "Claude's own copy of the session (`claude --resume` reads it):" })
+        vim.list_extend(context, claude)
+      end
+      table.insert(options, { label = 'Cancel', icon = '✗' })
+      question.ask({
+        title = 'Delete session?',
+        context = context,
+        options = options,
+        cancel_index = #options,
+      }, function(result)
+        local also_claude = result and picks[result.index]
+        if also_claude == nil then
+          return
+        end
+        if running then
+          local prompt_buf = running.chat.prompt_buf
+          running:close()
+          pcall(vim.api.nvim_buf_delete, prompt_buf, { force = true })
+        end
+        local failed = session_files.delete(file, also_claude)
+        if #failed > 0 then
+          return notify('could not remove: ' .. table.concat(failed, ', '), vim.log.levels.ERROR)
+        end
+        notify(('deleted "%s"%s'):format(context[1], also_claude and " and Claude's copy" or ''), vim.log.levels.INFO)
+      end)
+    end
+  )
 end
 
 -- ---------------------------------------------------------------------------
@@ -471,6 +649,22 @@ local function complete(arglead, cmdline)
     candidates = vim.tbl_keys(actions)
   elseif args[2] == 'new' then
     candidates = config.profile_names()
+  elseif args[2] == 'resume' and (#args == 2 or (#args == 3 and arglead ~= '')) then
+    candidates = { 'archived' }
+  elseif
+    (args[2] == 'archive' or args[2] == 'unarchive' or args[2] == 'delete')
+    and (#args == 2 or (#args == 3 and arglead ~= ''))
+  then
+    -- Session names: not archived ones to archive, archived ones to unarchive.
+    for _, item in ipairs(session_files.list()) do
+      local archived = session_files.is_archived(item.fields)
+      if args[2] == 'delete' or (args[2] == 'archive') ~= archived then
+        table.insert(candidates, item.name)
+      end
+    end
+    if args[2] == 'archive' then
+      table.insert(candidates, 'older')
+    end
   elseif option_for_action[args[2]] and session.current() then
     local option = session.current():config_option(option_for_action[args[2]])
     candidates = option and vim.tbl_map(function(item)

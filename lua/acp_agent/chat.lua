@@ -718,6 +718,15 @@ function Chat:set_metadata(key, value)
   end)
 end
 
+--- Remove one field of the file header.
+function Chat:remove_metadata(key)
+  local fm_end = self:frontmatter_end()
+  local header = vim.api.nvim_buf_get_lines(self.buf, 0, fm_end, false)
+  self:modify(function()
+    vim.api.nvim_buf_set_lines(self.buf, 0, fm_end, false, self.session.format.metadata_remove(header, key))
+  end)
+end
+
 --- Name the file and write its header on the first prompt. The title is the
 --- one given when the session started (or by :AcpAgent rename before the first
 --- prompt), else it is made from the prompt; the file name follows it.

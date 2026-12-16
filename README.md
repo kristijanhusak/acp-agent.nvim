@@ -52,6 +52,10 @@ Then run `:checkhealth acp_agent`.
 | `:AcpAgent rename [name]` | rename the session (file name follows) |
 | `:AcpAgent trust` / `untrust` | trust the current folder / remove it |
 | `:AcpAgent close` | stop the agent and close the chat |
+| `:AcpAgent archive [name\|older 30d]` | hide a session from `resume` (current session, a named one, or every session without activity for 30 days) |
+| `:AcpAgent resume archived` | pick an archived session and resume it (it stays archived) |
+| `:AcpAgent unarchive [name]` | show an archived session in `resume` again |
+| `:AcpAgent delete [name]` | delete a session file (asks first; Claude's own copy too, per `delete_claude_session`) |
 
 ## Configuration
 
@@ -76,6 +80,7 @@ require('acp_agent').setup({
   prompt_lsp = { auto = true, include = {}, exclude = {} },
   agents = { claude = require('acp_agent.profiles').claude() },
   session_commands = {},
+  delete_claude_session = 'ask', -- :AcpAgent delete: also remove Claude's copy? 'ask' | true | false
   notify = { cmd = { 'notify-send', '--app-name=Neovim' }, fn = nil, only_unfocused = true, question = true, turn_end = true },
   picker = 'vim_ui_select', -- 'snacks_picker' | 'fzf_lua' | 'custom'
   custom_picker = nil,      -- function(entries, opts, on_choice) for 'custom'
@@ -234,7 +239,7 @@ require('acp_agent').setup({
 
 ## Security model
 
-- **Trust:** before an agent starts in a folder, you confirm it after seeing the project's agent config (Claude settings, hooks, MCP servers, and the project scripts they name). Trust is per exact folder and per config: when the config or one of those scripts changes, you are asked again.
+- **Trust:** before an agent starts in a folder, you confirm it after seeing the project's agent config (Claude settings, hooks, MCP servers, and the project scripts they name). Trust covers the folder and its subfolders, as in Claude, and is per config: when the config or one of those scripts changes, you are asked again.
 - **Environment:** the agent gets only `env_keep` (PATH, HOME, locale, XDG folders, …). It asks for anything else with the `request_env` tool; granted values go to a private file it sources, so they stay out of the transcript. The agent is told never to read them out, but it can: grant only what you would hand it.
 - **Session grants:** `session_commands = { 'docker' }` adds "Yes, for this session" to permission prompts for plain single commands of those programs.
 - These keep honest use behind a question; they don't stop a determined agent. Use the agent's own sandbox for that.

@@ -3,9 +3,9 @@
 -- dialog, but they still load the project's Claude settings, hooks and MCP
 -- servers, which run outside the sandbox. So before a session starts, the
 -- user trusts the folder, after seeing that configuration:
---   * Exactly this folder (symlinks resolved): trusting a folder doesn't trust
---     the folders below or above it, and Claude's own trust list (which
---     covers subfolders) doesn't count.
+--   * The folder and its subfolders, like Claude's own trust (symlinks
+--     resolved). Not the folders above it, and Claude's own trust list
+--     doesn't count.
 --   * The trust is for the configuration the user saw: its fingerprint is
 --     stored, and when it changes (a `git pull` adds a hook) the user is asked
 --     again.
@@ -285,6 +285,23 @@ local function save_list(list)
   vim.fn.writefile({ vim.json.encode(vim.tbl_isempty(list) and vim.empty_dict() or list) }, trust_file())
 end
 
+--- The trusted folder that covers `dir`: `dir` itself or the nearest folder
+--- above it in the trust list, like Claude's trust, which covers subfolders.
+--- nil when none does.
+---@return string?
+function M.covering(dir)
+  dir = M.key(dir)
+  local list = load_list()
+  if type(list[dir]) == 'table' then
+    return dir
+  end
+  for parent in vim.fs.parents(dir) do
+    if type(list[parent]) == 'table' then
+      return parent
+    end
+  end
+end
+
 --- 'trusted', 'changed' (trusted with another config) or 'unknown'.
 function M.status(dir, fingerprint)
   local entry = load_list()[M.key(dir)]
@@ -304,10 +321,16 @@ function M.add(dir, fingerprint)
   save_list(list)
 end
 
+--- Remove `dir` from the trust list. Returns whether it was in it (a
+--- subfolder trusted through its parent isn't).
+---@return boolean
 function M.remove(dir)
   local list = load_list()
-  list[M.key(dir)] = nil
+  local key = M.key(dir)
+  local found = list[key] ~= nil
+  list[key] = nil
   save_list(list)
+  return found
 end
 
 --- The question's text: the folder, what trusting means, and the config.
@@ -319,6 +342,7 @@ local function context(dir, files, changed)
   end
   table.insert(lines, "The agent will load this project's Claude settings, hooks and MCP servers,")
   table.insert(lines, 'which run outside the sandbox, and will be able to read and change files here.')
+  table.insert(lines, 'Trusting this folder also trusts its subfolders.')
   table.insert(lines, '')
   if #files == 0 then
     table.insert(lines, 'This project has no Claude configuration.')
@@ -367,7 +391,11 @@ M._context = context
 --- Calls `on_trusted()` if the folder is trusted with its current config,
 --- asking the user first if needed.
 function M.check(profile, cwd, on_trusted)
-  local dir = M.key(cwd)
+  -- A session in a subfolder of a trusted folder is covered by it, as in
+  -- Claude: its config (and whether it changed) is the trusted folder's,
+  -- and so is the question when it changed. A subfolder's own `.claude/`
+  -- isn't asked about separately, as Claude doesn't either.
+  local dir = M.covering(cwd) or M.key(cwd)
   local files = M.project_config(dir)
   local fingerprint = M.fingerprint(files)
   local status = M.status(dir, fingerprint)

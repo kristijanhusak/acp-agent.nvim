@@ -60,6 +60,15 @@ function M.set_rate_limits(profile, windows)
   dirty = true
 end
 
+--- The session was deleted: forget its usage.
+function M.forget(id)
+  if id and load().sessions[id] then
+    data.sessions[id] = nil
+    dirty = true
+    M.flush()
+  end
+end
+
 --- Write to disk if anything changed. Called at the end of a turn.
 function M.flush()
   if not dirty then

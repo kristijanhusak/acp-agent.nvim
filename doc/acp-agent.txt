@@ -47,9 +47,25 @@ Requires Neovim 0.12 or newer. Check the setup with: >vim
 :[range]AcpAgent add    Add `@file` (or `@file#L1-5` for a range) to the
                         prompt.
 :AcpAgent rename [name] Rename the session; the file name follows.
-:AcpAgent trust         Trust the current folder (after showing its agent
-                        config). `untrust` removes it.
+:AcpAgent trust         Trust the current folder and its subfolders (after
+                        showing its agent config). `untrust` removes it.
 :AcpAgent close         Stop the agent and close the chat.
+:AcpAgent archive [name]
+                        Archive the session: the current one, the named one
+                        (completed), or one from a picker. Archived sessions
+                        are left out of `resume`; the file stays where it is
+                        (an `archived` header field), so links keep working.
+:AcpAgent archive older {days}d
+                        Archive every session without activity for {days}
+                        days (asks first).
+:AcpAgent resume archived
+                        Pick an archived session and resume it. It stays
+                        archived (|:AcpAgent| unarchive brings it back).
+:AcpAgent unarchive [name]
+                        Show an archived session in `resume` again.
+:AcpAgent delete [name] Delete a session file after a question. A session
+                        that is working is never deleted; an idle one is
+                        closed first. See |acp-agent-delete_claude_session|.
 
 ==============================================================================
 3. OPTIONS                                                  *acp-agent-options*
@@ -115,6 +131,13 @@ session_commands                               *acp-agent-session_commands*
     Programs whose plain single shell commands can be allowed for the rest
     of a session from the permission float, e.g. `{ 'docker' }`. Default
     empty.
+
+delete_claude_session                     *acp-agent-delete_claude_session*
+    Claude keeps its own copy of every session (what `claude --resume`
+    reads: `projects/<folder>/<id>.jsonl` and the `<id>` folders next to it
+    and in `file-history/` and `session-env/` of the account's config
+    folder). `'ask'` (default): the delete question offers to remove it too.
+    `true`: always removed. `false`: always kept.
 
 env_keep                                               *acp-agent-env_keep*
     Lua patterns of environment variables the agent gets from Neovim. The

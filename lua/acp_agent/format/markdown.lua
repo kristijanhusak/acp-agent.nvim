@@ -61,6 +61,17 @@ function M.metadata_set(lines, key, value)
   return result
 end
 
+--- The frontmatter `lines` without the `key:` line (if there is one).
+function M.metadata_remove(lines, key)
+  local result = vim.list_slice(lines, 1, #lines)
+  for index = M.metadata_end(result) - 1, 2, -1 do
+    if result[index]:match('^([%w_]+):') == key then
+      table.remove(result, index)
+    end
+  end
+  return result
+end
+
 --- Frontmatter fields of a session file's first lines, nil without `session_id`.
 function M.metadata_read(lines)
   local last = M.metadata_end(lines)

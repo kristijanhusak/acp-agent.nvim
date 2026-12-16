@@ -12,6 +12,7 @@
 --   metadata_end(lines)            last line of the file header, or 0
 --   metadata_read(lines)           header fields, nil when it isn't a session file
 --   metadata_set(lines, key, value)  the header `lines` with one field replaced or added
+--   metadata_remove(lines, key)    the header `lines` without that field
 --   plan_block(plan, info)         plan lines for the top (`info`: first, revision, now)
 --   plan_header(line)              `{ first, revision }` if `line` starts a plan block
 --   plan_length(lines)             lines of the plan block starting at lines[1]

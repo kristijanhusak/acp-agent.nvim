@@ -114,6 +114,10 @@ M.defaults = {
   -- sessions you watch.
   -- e.g. { 'docker' }
   session_commands = {},
+  -- :AcpAgent delete removes the transcript. Claude also keeps its own copy
+  -- of the session (what `claude --resume` reads): 'ask' (asked in the delete
+  -- question), true (always removed too) or false (always kept).
+  delete_claude_session = 'ask',
   -- Desktop notifications. Set to false to disable them all.
   notify = {
     -- notify-send style command: called with `--urgency=…`, `--`, title, body.
@@ -195,6 +199,9 @@ M.defaults = {
     add = 'd',
     queue = 'q',
     rename = 'R',
+    -- The session of the current chat (or a picker).
+    archive = 'A',
+    delete = 'D',
   },
 }
 
@@ -270,6 +277,9 @@ function M.validate()
     end
   end
   vim.validate('notify', o.notify, { 'table', 'boolean' })
+  vim.validate('delete_claude_session', o.delete_claude_session, function(v)
+    return v == 'ask' or v == true or v == false
+  end, "'ask', true or false")
   vim.validate('prompt_lsp', o.prompt_lsp, 'table')
   vim.validate('prompt_lsp.auto', o.prompt_lsp.auto, 'boolean')
   vim.validate('prompt_lsp.include', o.prompt_lsp.include, 'table')

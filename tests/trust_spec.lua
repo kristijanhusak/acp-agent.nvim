@@ -23,7 +23,69 @@ local function by_path(files)
   return result
 end
 
+--- `fn(ask)` with the trust list in a scratch data_dir and question.ask
+--- stubbed: `ask.specs` gets every question, `ask.answer` answers it.
+local function with_trust_list(fn)
+  local config = require('acp_agent.config')
+  local question = require('acp_agent.question')
+  local data_dir, old_ask = config.options.data_dir, question.ask
+  config.options.data_dir = vim.fn.tempname()
+  local ask = { specs = {}, answer = 1 }
+  question.ask = function(spec, callback)
+    table.insert(ask.specs, spec)
+    callback({ index = ask.answer })
+  end
+  local ok, err = pcall(fn, ask)
+  question.ask = old_ask
+  vim.fn.delete(config.options.data_dir, 'rf')
+  config.options.data_dir = data_dir
+  assert(ok, err)
+end
+
+--- Whether check() started the session (called on_trusted).
+local function starts(dir)
+  local started = false
+  trust.check({}, dir, function()
+    started = true
+  end)
+  return started
+end
+
 return {
+  ['a trusted folder covers its subfolders, not the folders above'] = function()
+    with_project(function(dir)
+      with_trust_list(function(ask)
+        local sub = vim.fs.joinpath(dir, 'packages', 'api')
+        vim.fn.mkdir(sub, 'p')
+        write(vim.fs.joinpath(dir, '.mcp.json'), '{}')
+        t.eq(true, starts(dir))
+        t.eq(1, #ask.specs, 'asked once for the folder')
+
+        t.eq(true, starts(sub))
+        t.eq(1, #ask.specs, 'subfolder: no question')
+        t.eq(trust.key(dir), trust.covering(sub))
+        t.eq(nil, trust.covering(vim.fs.dirname(dir)), 'not the folder above')
+
+        -- The trusted folder's config changed: a session in the subfolder asks
+        -- about that folder, and the answer is stored for it.
+        write(vim.fs.joinpath(dir, '.mcp.json'), '{"mcpServers":{"x":{"command":"x"}}}')
+        t.eq(true, starts(sub))
+        t.eq(2, #ask.specs)
+        t.eq('Claude config changed: trust it?', ask.specs[2].title)
+        t.eq(trust.key(dir), ask.specs[2].context[1])
+        t.eq(true, starts(sub))
+        t.eq(2, #ask.specs, 'trusted again, for the folder')
+
+        -- Untrusting the subfolder does nothing: it is trusted through its parent.
+        t.eq(false, trust.remove(sub))
+        t.eq(true, trust.remove(dir))
+        ask.answer = 2
+        t.eq(false, starts(sub), 'no longer covered')
+        t.eq(trust.key(sub), ask.specs[3].context[1], 'asks for the subfolder itself')
+      end)
+    end)
+  end,
+
   ['reads regular config files and hooks'] = function()
     with_project(function(dir)
       write(vim.fs.joinpath(dir, '.mcp.json'), '{"mcpServers":{}}')
