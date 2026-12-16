@@ -1,0 +1,296 @@
+*acp-agent.txt*  AI agent sessions inside Neovim, over ACP
+
+==============================================================================
+CONTENTS                                                   *acp-agent-contents*
+
+  1. Introduction ............................ |acp-agent-intro|
+  2. Commands ................................ |acp-agent-commands|
+  3. Options ................................. |acp-agent-options|
+  4. Profiles ................................ |acp-agent-profiles|
+  5. Formats and highlighting ................ |acp-agent-formats|
+  6. Keymaps ................................. |acp-agent-keymaps|
+  7. Statusline .............................. |acp-agent-statusline|
+  8. Events .................................. |acp-agent-events|
+  9. Lua API ................................. |acp-agent-api|
+
+==============================================================================
+1. INTRODUCTION                                               *acp-agent-intro*
+
+acp-agent.nvim runs agents that speak the Agent Client Protocol (Claude Code
+through `claude-agent-acp`, gemini, opencode, ...) inside Neovim. Each session
+is a markdown or org file; you type in a prompt split under it. Permission
+requests, plan approvals and the agent's questions open as floats.
+
+Requires Neovim 0.12 or newer. Check the setup with: >vim
+    :checkhealth acp_agent
+<
+`setup()` is optional; the defaults work without it.
+
+==============================================================================
+2. COMMANDS                                                *acp-agent-commands*
+
+                                                                   *:AcpAgent*
+:AcpAgent               Toggle the chat of the current tab. Starts a session
+                        when there is none.
+:AcpAgent new [profile] Start a session. Without a profile, asks for one and
+                        for the session's name (empty: from the first prompt).
+:AcpAgent resume        Resume the session file in the current buffer, or
+                        pick one from every profile's folder.
+:AcpAgent sessions      Pick one of the running sessions.
+:AcpAgent send          Send the prompt.
+:AcpAgent cancel        Cancel the current turn (and clear the queue).
+:AcpAgent mode [value]  Switch the agent's mode (also `model`, `effort`).
+:AcpAgent config        Pick any option the agent exposes.
+:AcpAgent plan          Jump to the session's plan.
+:AcpAgent queue         Show prompts queued while the agent works.
+:AcpAgent history       Pick a previous prompt.
+:[range]AcpAgent add    Add `@file` (or `@file#L1-5` for a range) to the
+                        prompt.
+:AcpAgent rename [name] Rename the session; the file name follows.
+:AcpAgent trust         Trust the current folder (after showing its agent
+                        config). `untrust` removes it.
+:AcpAgent close         Stop the agent and close the chat.
+
+==============================================================================
+3. OPTIONS                                                  *acp-agent-options*
+
+Passed to `require('acp_agent').setup()`. Lists (`env_keep`,
+`session_commands`, `prompt_lsp.include`/`exclude`) and `agents` replace the
+defaults; tables are merged.
+
+dir                                                         *acp-agent-dir*
+    Folder of session files; each profile uses `<dir>/<profile name>`
+    unless it sets `dir`. Default: `stdpath('data')/acp-agent/sessions`.
+
+data_dir                                               *acp-agent-data_dir*
+    Prompt history, trusted folders and last known usage.
+    Default: `stdpath('data')/acp-agent`.
+
+format                                                   *acp-agent-format*
+    `'markdown'` (default) or `'org'`: the format of new session files. A
+    profile can set its own `format`. Existing files keep theirs.
+
+markdown.highlight                             *acp-agent-markdown.highlight*
+    `'treesitter'`, `'syntax'` or `'auto'` (default). See
+    |acp-agent-formats|.
+
+markdown.max_lines                             *acp-agent-markdown.max_lines*
+    With `'auto'`: transcripts longer than this use Vim's syntax. Default
+    5000.
+
+org.hide_emphasis_markers                 *acp-agent-org.hide_emphasis_markers*
+    Whether your org highlighter hides emphasis markers, so tables are
+    aligned to what is shown. Default false.
+
+global_statusline                             *acp-agent-global_statusline*
+    When true, a tab that shows a chat sets 'laststatus' to 3 (one
+    statusline for the transcript and the prompt); other tabs get your value
+    back. Default false: 'laststatus' is never changed.
+
+default_agent                                     *acp-agent-default_agent*
+    Profile used by `:AcpAgent new` without asking. Default nil.
+
+prompt_height                                     *acp-agent-prompt_height*
+    Height of the prompt split. Default 8.
+
+prompt_lsp                                           *acp-agent-prompt_lsp*
+    LSP servers in prompt buffers. Prompts have a 'buftype', so
+    |vim.lsp.enable()| never attaches to them; the plugin starts them:
+      `auto`     (default true) the servers enabled with |vim.lsp.enable()|
+                 that would attach to a file of the prompt's filetype: their
+                 `filetypes` include it, or they have no `filetypes`.
+      `include`  more |vim.lsp.config| names, started also when not enabled
+                 (still only for their `filetypes`).
+      `exclude`  never these names.
+    The plugin's own completion server (`@files`, `/commands`) always runs.
+    A plain list is taken as `include`.
+>lua
+    prompt_lsp = { exclude = { 'filepaths_ls' } }
+<
+
+agents                                                   *acp-agent-agents*
+    Profiles by name. See |acp-agent-profiles|.
+
+session_commands                               *acp-agent-session_commands*
+    Programs whose plain single shell commands can be allowed for the rest
+    of a session from the permission float, e.g. `{ 'docker' }`. Default
+    empty.
+
+env_keep                                               *acp-agent-env_keep*
+    Lua patterns of environment variables the agent gets from Neovim. The
+    agent asks for anything else with its `request_env` tool.
+
+notify                                                   *acp-agent-notify*
+    Desktop notifications when a question waits or a turn ends: `cmd`
+    (notify-send style; default notify-send, not on macOS/Windows), `fn`
+    (`fn(title, body, urgency)`, replaces `cmd`), `only_unfocused`,
+    `question`, `turn_end`. `false` turns them off.
+
+picker                                                   *acp-agent-picker*
+    Picker for every list to choose from (profile, resume, sessions,
+    history, agent options):
+      `'vim_ui_select'`  |vim.ui.select()| (default)
+      `'snacks_picker'`  Snacks.picker, with a preview of session files
+      `'fzf_lua'`        fzf-lua, with a preview of session files
+      `'custom'`         |acp-agent-custom_picker|
+    When Snacks or fzf-lua can't be loaded, a warning is shown (once) and
+    |vim.ui.select()| is used.
+
+custom_picker                                     *acp-agent-custom_picker*
+    With `picker = 'custom'`: `function(entries, opts, on_choice)`.
+    `entries` is a list of `{ text, idx, value, file?, buf? }`: the display
+    text, the index in the list, the original item, and the session file or
+    transcript buffer to preview (resume and sessions). `opts` is
+    `{ prompt, kind }`. Call `on_choice(entry)` with the chosen entry, or
+    `on_choice(nil)`.
+
+float                                                     *acp-agent-float*
+    Question float sizes: `min_size`, `max_size`, `plan_max_size` (fractions
+    of the editor).
+
+keymaps                                             *acp-agent-opt-keymaps*
+    Global keymaps: `prefix` followed by the action's key. Default prefix
+    `<leader>a`, keys:
+      `a` toggle   `n` new      `c` cancel   `m` model    `e` effort
+      `p` mode     `o` config   `h` history  `r` resume   `f` sessions
+      `z` close    `s` plan     `d` add      `q` queue    `R` rename
+    `add` is also mapped in visual mode. Changing `prefix` moves every key.
+    Set an action to another key, to `false` to leave it unmapped, or map
+    any other action (`trust = 't'`). `keymaps = false`: no global keymaps.
+    Without |acp_agent.setup()| the defaults are made at startup, skipping
+    keys you already mapped.
+>lua
+    keymaps = { prefix = '<leader>c', cancel = false, trust = 't' }
+<
+
+buffer_keymaps                                   *acp-agent-buffer_keymaps*
+    Keys in the chat, see |acp-agent-keymaps-buffer|.
+
+==============================================================================
+4. PROFILES                                                *acp-agent-profiles*
+
+A profile is a table: `cmd` (argv, required), `label`, `title`, `env`,
+`session_meta` (sent as `_meta` on `session/new`), `dir`, `format`.
+
+                                                    *acp_agent.profiles.claude()*
+require('acp_agent.profiles').claude({opts})
+    A Claude Code profile through `claude-agent-acp`. {opts}: `label`,
+    `config_dir` (CLAUDE_CONFIG_DIR, one per account), `cmd`, `env`,
+    `append_system_prompt` (string, or false for none), `allowed_tools`,
+    `dir`, `format`. >lua
+    local profiles = require('acp_agent.profiles')
+    require('acp_agent').setup({
+      agents = {
+        claude = profiles.claude(),
+        work = profiles.claude({ label = 'work', config_dir = '~/.claude-work' }),
+        gemini = { label = 'gemini', title = 'Gemini', cmd = { 'gemini', '--acp' } },
+      },
+    })
+<
+==============================================================================
+5. FORMATS AND HIGHLIGHTING                                 *acp-agent-formats*
+
+Markdown transcripts keep the agent's text as it is, with tables aligned.
+Tree-sitter reparses the inline markup on every change, which gets slow on
+long transcripts while the agent streams. `markdown.highlight`:
+
+  'treesitter'  always tree-sitter: hidden markup, slow on long transcripts
+  'syntax'      Vim's regex syntax (|ft-markdown-syntax|): fast at any size,
+                hides only emphasis markers
+  'auto'        tree-sitter, switching to 'syntax' once the transcript is
+                longer than `markdown.max_lines`
+
+Org transcripts convert the agent's markdown to org and stay fast at any
+length. Highlighting comes from an LSP server; org-lsp is recommended. When
+it is enabled with |vim.lsp.enable()|, prompts get it too (|acp-agent-prompt_lsp|).
+
+==============================================================================
+6. KEYMAPS                                                  *acp-agent-keymaps*
+
+                                                     *acp-agent-keymaps-buffer*
+`buffer_keymaps` has groups `prompt`, `transcript`, `question` and `queue`.
+Each action takes `'x'` (normal mode), `{ 'x', 'y' }`, `{ n = ..., i = ... }`
+or `false`. A given action replaces its default keys.
+
+  prompt      send `<CR>` `<C-s>` (insert: `<C-s>`), cancel `<C-c>`,
+              history_prev `<Up>`, history_next `<Down>`,
+              focus_transcript `<C-k>`
+  transcript  cancel `<C-c>`, close `q`, focus_prompt `i`, goto_prompt `<C-j>`
+  question    confirm `<CR>`, cancel `<Esc>` `q`, toggle `<Space>`, other `o`;
+              `1`-`9` pick an option
+  queue       remove `d`, edit `<CR>`, close `q` `<Esc>`
+
+`:w` in the prompt sends it too.
+
+==============================================================================
+7. STATUSLINE                                            *acp-agent-statusline*
+
+Transcript and prompt buffers have `b:agent_session`.
+
+                                                         *acp_agent.statusline*
+`require('acp_agent.statusline')` has helpers that return text for the
+current session (the window's own when a chat window's statusline is drawn),
+'' when there is nothing to show, with `%` escaped:
+
+  profile() label()         `claude` `personal`
+  model() effort() mode()   `Opus 5.5` `high` `Manual`
+  status()                  `Working` `Starting` `Waiting for you` `Idle`
+                            `Stopped`
+  activity()                spinner and status while busy, '' when idle
+  queue()                   `󰒲 2 queued`
+  todos()                   `3/5`
+  context()                 `ctx 20k (2%)`
+  limits()                  `5h 57% (2h13m) · wk 12%`
+  usage()                   context() and limits()
+  title() file() cwd()      session title, file name, the agent's folder
+  parts()                   `{ info, usage, progress }`
+  render()                  a complete statusline
+  is_chat({buf})            whether {buf} (default current) is a chat buffer
+  has_session()             whether there is a session to show
+  data()                    raw values: profile, label, model, effort, mode,
+                            queued, status, busy, spinner, context
+                            `{ used, size, percent }`, limits
+                            `{ five_hour, seven_day = { percent, resets_in } }`,
+                            todos `{ done, total }`, title, file, cwd
+
+Example, only in chat windows: >lua
+    vim.api.nvim_create_autocmd('BufWinEnter', {
+      callback = function()
+        if vim.b.agent_session then
+          vim.wo.statusline = "%!v:lua.require'acp_agent.statusline'.render()"
+        end
+      end,
+    })
+<
+With lualine: >lua
+    local agent = require('acp_agent.statusline')
+    lualine_x = { { agent.model, cond = agent.is_chat }, { agent.usage, cond = agent.is_chat } }
+<
+==============================================================================
+8. EVENTS                                                    *acp-agent-events*
+
+|User| autocommands, data in `args.data`:
+
+  AcpAgentSessionStart  `{ session, profile, cwd, file }`
+  AcpAgentQuestion      `{ session, profile, title }`
+  AcpAgentTurnEnd       `{ session, profile, stop_reason, error, queued }`
+
+==============================================================================
+9. LUA API                                                      *acp-agent-api*
+
+require('acp_agent').setup({opts})                        *acp_agent.setup()*
+    Set options. Optional; can be called again.
+
+require('acp_agent').statusline_parts()        *acp_agent.statusline_parts()*
+    Same as |acp_agent.statusline|`.parts()`.
+
+require('acp_agent').statusline()                    *acp_agent.statusline()*
+    Same as |acp_agent.statusline|`.render()`.
+
+require('acp_agent').winbar()                            *acp_agent.winbar()*
+    The transcript window's winbar: the session file name.
+
+require('acp_agent').session_cwd()                  *acp_agent.session_cwd()*
+    Folder of the current session, or nil.
+
+ vim:tw=78:ts=8:ft=help:norl:
