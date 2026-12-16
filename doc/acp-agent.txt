@@ -94,10 +94,6 @@ markdown.max_lines                             *acp-agent-markdown.max_lines*
     With `'auto'`: transcripts longer than this use Vim's syntax. Default
     5000.
 
-org.hide_emphasis_markers                 *acp-agent-org.hide_emphasis_markers*
-    Whether your org highlighter hides emphasis markers, so tables are
-    aligned to what is shown. Default false.
-
 global_statusline                             *acp-agent-global_statusline*
     When true, a tab that shows a chat sets 'laststatus' to 3 (one
     statusline for the transcript and the prompt); other tabs get your value
@@ -226,6 +222,7 @@ long transcripts while the agent streams. `markdown.highlight`:
 Org transcripts convert the agent's markdown to org and stay fast at any
 length. Highlighting comes from an LSP server; org-lsp is recommended. When
 it is enabled with |vim.lsp.enable()|, prompts get it too (|acp-agent-prompt_lsp|).
+Tables are aligned the way org-lsp aligns them.
 
 ==============================================================================
 6. KEYMAPS                                                  *acp-agent-keymaps*

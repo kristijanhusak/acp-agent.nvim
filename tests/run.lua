@@ -3,6 +3,9 @@
 -- A spec file returns `{ ['name'] = function() ... end }`; use t.eq / assert.
 
 vim.opt.rtp:prepend(vim.fn.getcwd())
+-- No user configuration leaks in (org-lsp's config.toml, for one).
+vim.env.XDG_CONFIG_HOME = vim.fn.tempname()
+vim.env.ORG_LSP_CONFIG = nil
 
 _G.t = {}
 function t.eq(expected, actual, message)

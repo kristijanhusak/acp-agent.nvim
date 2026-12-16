@@ -1,15 +1,15 @@
 -- Tables in session files (org) and plan floats (markdown), aligned as Org
 -- (and markdown formatters) align them: every cell of a column padded to the
--- widest one, so the `|` line up. Widths are what the window shows. With
--- 'conceallevel' set, markup is hidden (`**b**` shows as `b`, a link as its
--- text), so it isn't counted.
+-- widest one, so the `|` line up. Org tables are measured as org-lsp's own
+-- aligner measures them (links as their text, emphasis markers counted), so
+-- aligning one again in org-lsp changes nothing. Markdown widths are what the
+-- window shows: with 'conceallevel' set, markup is hidden (`**b**` shows as
+-- `b`, a link as its text), so it isn't counted.
 --
 -- The agent writes tables row by row. The org converter (format/md_to_org.lua)
 -- collects the rows of a table and writes them through M.format() once it
 -- ends; while it streams, its preview shows it aligned so far. markdown.lua
 -- aligns the tables of a whole plan at once.
-
-local config = require('acp_agent.config')
 
 local M = {}
 
@@ -126,14 +126,6 @@ local function shown_markdown(text)
   end))
 end
 
---- Org's rules for emphasis markers: what may come before and after them.
-local function org_before(char)
-  return char == '' or char:match('[%s%-({\'"]') ~= nil
-end
-local function org_after(char)
-  return char == '' or char:match('[%s%-%.,;:!%?\')}%["\\]') ~= nil
-end
-
 --- A markdown cell as Vim's regex syntax (runtime syntax/markdown.vim) shows
 --- it: only emphasis markers are hidden (`concealends`), and only while
 --- `g:markdown_syntax_conceal` isn't 0. Code, links and escapes stay.
@@ -149,32 +141,24 @@ local function shown_markdown_syntax(text)
   return text
 end
 
---- Whether Org files hide emphasis markers (Org's `org-hide-emphasis-markers`).
-local function org_hides_emphasis()
-  local org = config.options.org
-  return org ~= nil and org.hide_emphasis_markers == true
-end
-
---- An org cell as it is shown: a link as its description (or target), and
---- emphasis without its markers when they are hidden.
+--- An org cell as org-lsp measures it when it aligns a table: a link as its
+--- description (or target). Emphasis markers count, also when they are
+--- hidden (org-lsp's aligner counts them too), so aligning the table again
+--- in org-lsp changes nothing.
 local function shown_org(text)
   -- The escaped `|` of a cell (md_to_org writes `\vert{}`) shows as `|`.
   text = text:gsub('\\vert{}', '|')
   text = text:gsub('%[%[[^%]]*%]%[(.-)%]%]', '%1')
   text = text:gsub('%[%[(.-)%]%]', '%1')
-  if org_hides_emphasis() then
-    for _, marker in ipairs({ '*', '/', '_', '+', '=', '~' }) do
-      text = unwrap(text, marker, org_before, org_after)
-    end
-  end
   return text
 end
 
 local function width(text, style)
-  if vim.go.conceallevel > 0 then
-    if style == 'org' then
-      text = shown_org(text)
-    elseif style == 'markdown_syntax' then
+  if style == 'org' then
+    -- As org-lsp aligns tables, whatever the window hides.
+    text = shown_org(text)
+  elseif vim.go.conceallevel > 0 then
+    if style == 'markdown_syntax' then
       text = shown_markdown_syntax(text)
     else
       text = shown_markdown(text)

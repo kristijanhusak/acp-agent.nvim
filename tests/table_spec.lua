@@ -47,4 +47,15 @@ return {
       t.eq({ '| a  | 12 |', '|----+----|', '| bb |  3 |' }, lines)
     end)
   end,
+  ['org widths as org-lsp aligns: markers counted, links as their text'] = function()
+    for _, level in ipairs({ 0, 2 }) do
+      with_conceal(level, function()
+        local lines = tables.format(
+          { '| *bold* | x |', '|---|---|', '| [[https://a.b][ab]] | y |' },
+          { prefix = '', style = 'org' }
+        )
+        t.eq({ '| *bold* | x |', '|--------+---|', '| [[https://a.b][ab]]     | y |' }, lines, level)
+      end)
+    end
+  end,
 }

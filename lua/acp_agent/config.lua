@@ -31,12 +31,6 @@ M.defaults = {
     highlight = 'auto',
     max_lines = 5000,
   },
-  org = {
-    -- Whether Org hides emphasis markers (`*b*` shown as `b`), like Org's
-    -- `org-hide-emphasis-markers`. Tables in org transcripts are aligned to
-    -- what is shown, so set it as your org highlighter (e.g. org-lsp) does.
-    hide_emphasis_markers = false,
-  },
   -- A chat tab uses the global statusline ('laststatus' 3), so the transcript
   -- and the prompt share one statusline; other tabs keep yours. Off: the
   -- prompt is a plain split and 'laststatus' is never touched.

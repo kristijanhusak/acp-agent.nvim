@@ -72,7 +72,6 @@ require('acp_agent').setup({
     highlight = 'auto', -- 'treesitter' | 'syntax' | 'auto'
     max_lines = 5000,   -- 'auto': switch to 'syntax' past this
   },
-  org = { hide_emphasis_markers = false },
   global_statusline = false,
   default_agent = nil, -- profile for :AcpAgent new without asking
   prompt_height = 8,
@@ -110,13 +109,10 @@ require('acp_agent').setup({
 
 Markdown (the default) needs nothing else. Long transcripts get slow with tree-sitter while the agent streams (every change reparses the inline markup), so `markdown.highlight = 'auto'` switches to Vim's regex syntax past `max_lines`. Use `'syntax'` to never use tree-sitter in transcripts.
 
-Org transcripts stay fast at any length. For highlighting, [org-lsp](https://github.com/kristijanhusak/org-lsp) is recommended; once it is enabled, prompts get it too (see below):
+Org transcripts stay fast at any length. For highlighting, [org-lsp](https://github.com/kristijanhusak/org-lsp) is recommended; once it is enabled, prompts get it too (see below). Org-lsp reads its own configuration for the transcript like for any org file; tables are aligned the way org-lsp aligns them.
 
 ```lua
-require('acp_agent').setup({
-  format = 'org',
-  org = { hide_emphasis_markers = true }, -- as set in org-lsp
-})
+require('acp_agent').setup({ format = 'org' })
 ```
 
 ### LSP in prompts
