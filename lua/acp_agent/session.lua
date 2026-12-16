@@ -4,6 +4,8 @@ local Client = require('acp_agent.acp')
 local Chat = require('acp_agent.chat')
 local config = require('acp_agent.config')
 local envgrant = require('acp_agent.envgrant')
+-- vim.uri on Neovim 0.14, the deprecated vim.uri_* functions before it.
+local uri_from_fname = require('vim.uri').from_fname or vim.uri_from_fname
 local format = require('acp_agent.format')
 local history = require('acp_agent.history')
 local permission = require('acp_agent.permission')
@@ -312,7 +314,7 @@ local function prompt_blocks(text, cwd)
   for mention in text:gmatch('@([^%s]+)') do
     local path = vim.fs.normalize(vim.fs.joinpath(cwd, (mention:gsub('#.*$', ''))))
     if vim.fn.filereadable(path) == 1 then
-      table.insert(blocks, { type = 'resource_link', name = mention, uri = vim.uri_from_fname(path) })
+      table.insert(blocks, { type = 'resource_link', name = mention, uri = uri_from_fname(path) })
     end
   end
   return blocks

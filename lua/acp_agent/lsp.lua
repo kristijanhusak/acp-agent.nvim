@@ -5,6 +5,8 @@
 -- next to the other servers; `<C-x><C-o>` works through vim.lsp.omnifunc.
 
 local M = {}
+-- vim.uri on Neovim 0.14, the deprecated vim.uri_* functions before it.
+local uri_to_buf = require('vim.uri').to_buf or vim.uri_to_bufnr
 
 local methods = vim.lsp.protocol.Methods
 local kinds = vim.lsp.protocol.CompletionItemKind
@@ -299,7 +301,7 @@ local function path_items(cwd, query)
 end
 
 local function completion(params)
-  local bufnr = vim.uri_to_bufnr(params.textDocument.uri)
+  local bufnr = uri_to_buf(params.textDocument.uri)
   local row = params.position.line
   local line = (vim.api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1] or ''):sub(1, params.position.character)
   local token, start = token_at(line)
