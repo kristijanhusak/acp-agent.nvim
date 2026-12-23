@@ -68,6 +68,8 @@ require('acp_agent').setup({
   -- History, trusted folders, last known usage.
   data_dir = vim.fn.stdpath('data') .. '/acp-agent',
   format = 'markdown', -- or 'org'
+  -- Turn headers, e.g. agent = '%title% %model% %effort% %mode% %datetime%'
+  headers = { user = nil, agent = nil }, -- nil: 'You <time>', 'Claude (Opus 5.6 Medium) <time>'
   markdown = {
     highlight = 'auto', -- 'treesitter' | 'syntax' | 'auto'
     max_lines = 5000,   -- 'auto': switch to 'syntax' past this
@@ -114,6 +116,19 @@ Org transcripts stay fast at any length. For highlighting, [org-lsp](https://git
 ```lua
 require('acp_agent').setup({ format = 'org' })
 ```
+
+### Turn headers
+
+Each turn in the transcript starts with a header, `You [datetime]` and `Claude (Opus 5.6 Medium) [datetime]` by default. `headers` changes the text of either:
+
+```lua
+headers = {
+  user = 'You %datetime%',
+  agent = '%title% %model% %effort% %mode% %datetime%', -- Claude Opus 5.6 Medium Auto [2026-12-23 Wed 15:30]
+},
+```
+
+`%title%` is the profile's `title` (`Claude`), `%profile%` its name in `agents`, `%label%` its label. The values are those at the time the prompt is sent; empty ones are left out. `%datetime%` is `[2026-12-23 Wed 15:30]` in org and `2026-12-23 15:30` in markdown.
 
 ### LSP in prompts
 

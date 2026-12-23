@@ -8,7 +8,7 @@
 --   ** Context                       (the plan, converted from markdown)
 --
 --   * You [2026-11-27 Fri 15:30]
---   * Claude [2026-11-27 Fri 15:30]  (agent text converted from markdown)
+--   * Claude (Opus 5.6 Medium) [2026-11-27 Fri 15:30]  (agent text converted from markdown)
 
 local md_to_org = require('acp_agent.format.md_to_org')
 
@@ -27,9 +27,12 @@ function M.now()
   return ('[%s %s %s]'):format(os.date('%Y-%m-%d'), days[date.wday], os.date('%H:%M'))
 end
 
---- `* You [2026-11-27 Fri 15:30]`, or `* You (native)` without a time.
-function M.heading(title, time)
-  return time and ('* %s %s'):format(title, time) or ('* %s'):format(title)
+--- Default turn headers: `You [2026-11-27 Fri 15:30]` (see header.lua).
+M.headers = { user = 'You %datetime%', agent = '%title% (%model% %effort%) %datetime%' }
+
+--- `* You [2026-11-27 Fri 15:30]`
+function M.heading(text)
+  return '* ' .. text
 end
 
 M.turn_pattern = '^%* You'

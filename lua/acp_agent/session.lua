@@ -7,6 +7,7 @@ local envgrant = require('acp_agent.envgrant')
 -- vim.uri on Neovim 0.14, the deprecated vim.uri_* functions before it.
 local uri_from_fname = require('vim.uri').from_fname or vim.uri_from_fname
 local format = require('acp_agent.format')
+local header = require('acp_agent.header')
 local history = require('acp_agent.history')
 local permission = require('acp_agent.permission')
 local question = require('acp_agent.question')
@@ -320,6 +321,15 @@ local function prompt_blocks(text, cwd)
   return blocks
 end
 
+--- Set the number of prompts in the transcript, also in the file header:
+--- resuming reads it to find the turns the transcript doesn't have.
+function Session:set_turns(turns)
+  self.turns = turns
+  if self.chat:has_file() and self.chat:frontmatter_end() > 0 then
+    self.chat:set_metadata('turns', turns)
+  end
+end
+
 function Session:run_turn(text)
   if not self.chat:has_file() then
     self.chat:create_file(text, {
@@ -327,14 +337,15 @@ function Session:run_turn(text)
       { 'session_id', self.id },
       { 'cwd', self.cwd },
       { 'created', os.date('%Y-%m-%dT%H:%M:%S') },
+      { 'turns', self.turns },
     })
   end
 
   self.reply_text = {}
   local time = self.format.now()
-  self.chat:append_block(('%s\n\n%s'):format(self.format.heading('You', time), text))
-  self.chat:append_block(self.format.heading(self.profile.title or self.profile_name, time))
-  self.turns = self.turns + 1
+  self.chat:append_block(('%s\n\n%s'):format(self.format.heading(header.text(self, 'user', time)), text))
+  self.chat:append_block(self.format.heading(header.text(self, 'agent', time)))
+  self:set_turns(self.turns + 1)
   self.status = 'running'
   self.chat:start_spinner()
   self:redraw()
@@ -519,7 +530,9 @@ function Session:apply_replay(messages)
       end
     end
   end
-  self.turns = math.max(self.turns, user_turns)
+  if user_turns > self.turns then
+    self:set_turns(user_turns)
+  end
   self.chat:save()
 end
 

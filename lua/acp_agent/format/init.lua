@@ -6,8 +6,9 @@
 -- A format module has:
 --   name, ext, filetype
 --   now()                          time for headers (`[2026-11-27 Fri 15:30]`)
---   heading(title, time?)          turn header (`* You [...]`)
---   turn_pattern                   Lua pattern matching every prompt header
+--   headers                        default templates of the turn headers: `{ user, agent }`
+--   heading(text)                  turn header line (`* You [...]`)
+--   turn_pattern                   Lua pattern matching the default prompt headers
 --   metadata_lines(fields)         file header for `{ { key, value }, ... }`
 --   metadata_end(lines)            last line of the file header, or 0
 --   metadata_read(lines)           header fields, nil when it isn't a session file

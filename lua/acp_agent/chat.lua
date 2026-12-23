@@ -804,8 +804,15 @@ function Chat:save()
   end)
 end
 
---- Number of prompts in the transcript.
+--- Number of prompts in the transcript: the `turns` field of the file header
+--- (prompt headers can be any text, see header.lua), else, in older files, the
+--- number of default prompt headers.
 function Chat:count_turns()
+  local fields = self.session.format.metadata_read(vim.api.nvim_buf_get_lines(self.buf, 0, 50, false))
+  local turns = fields and tonumber(fields.turns)
+  if turns then
+    return turns
+  end
   local count = 0
   for _, line in ipairs(vim.api.nvim_buf_get_lines(self.buf, 0, -1, false)) do
     if line:match(self.session.format.turn_pattern) then

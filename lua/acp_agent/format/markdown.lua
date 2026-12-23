@@ -15,12 +15,16 @@ function M.now()
   return os.date('%Y-%m-%d %H:%M')
 end
 
---- `## You · 2026-11-27 15:30`, or `## You (native)` without a time.
-function M.heading(title, time)
-  return time and ('## %s · %s'):format(title, time) or ('## %s'):format(title)
+--- Default turn headers: `You · 2026-11-27 15:30` (see header.lua).
+M.headers = { user = 'You · %datetime%', agent = '%title% (%model% %effort%) · %datetime%' }
+
+--- `## You · 2026-11-27 15:30`
+function M.heading(text)
+  return '## ' .. text
 end
 
---- Matches the header of every prompt (`Chat:count_turns`).
+--- Matches the default prompt headers, for files without a `turns` field
+--- (`Chat:count_turns`).
 M.turn_pattern = '^## You'
 
 --- Frontmatter lines for `{ { key, value }, ... }`.

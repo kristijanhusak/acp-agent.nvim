@@ -86,6 +86,25 @@ format                                                   *acp-agent-format*
     `'markdown'` (default) or `'org'`: the format of new session files. A
     profile can set its own `format`. Existing files keep theirs.
 
+headers.user                                       *acp-agent-headers.user*
+headers.agent                                     *acp-agent-headers.agent*
+    Text of the turn headers in the transcript. These are replaced, with the
+    values at the time the prompt is sent (empty ones are left out):
+      `%title%`     the profile's `title` (`Claude`), else its name
+      `%profile%`   the profile's name in `agents`
+      `%label%`     the profile's label
+      `%model%`     `Opus 5.6`
+      `%effort%`    `Medium`
+      `%mode%`      `Auto`
+      `%datetime%`  `[2026-12-23 Wed 15:30]` in org, `2026-12-23 15:30` in
+                  markdown
+    Default nil: `You %datetime%` and `%title% (%model% %effort%) %datetime%`
+    in org, the same with a `·` before the time in markdown. Turns copied from the Claude CLI
+    on resume keep `You (native)` and `Claude (native)`.
+>lua
+    headers = { agent = '%title% %model% %effort% %mode% %datetime%' }
+<
+
 markdown.highlight                             *acp-agent-markdown.highlight*
     `'treesitter'`, `'syntax'` or `'auto'` (default). See
     |acp-agent-formats|.

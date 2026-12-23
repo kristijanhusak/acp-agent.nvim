@@ -20,6 +20,17 @@ M.defaults = {
   -- Format of new session files: 'markdown' (.md) or 'org' (.org). A profile
   -- can set its own `format`. Existing files keep theirs (by extension).
   format = 'markdown',
+  -- Turn headers in the transcript, with the values at the time the prompt is
+  -- sent: %title% (the profile's `title`, 'Claude'), %profile% (its name),
+  -- %label%, %model%, %effort%, %mode%, %datetime%. Empty values are left out.
+  -- nil: the format's own, 'You %datetime%' and
+  -- '%title% (%model% %effort%) %datetime%' (with a `·` before the time in
+  -- markdown).
+  -- e.g. agent = '%title% %model% %effort% %mode% %datetime%'
+  headers = {
+    user = nil,
+    agent = nil,
+  },
   markdown = {
     -- How markdown transcripts are highlighted:
     --   'treesitter'  tree-sitter (markdown + markdown_inline): hidden markup,
@@ -247,6 +258,12 @@ function M.validate()
   vim.validate('format', o.format, function(v)
     return v == 'markdown' or v == 'org'
   end, "'markdown' or 'org'")
+  vim.validate('headers', o.headers, 'table')
+  for _, role in ipairs({ 'user', 'agent' }) do
+    if o.headers[role] ~= nil then
+      vim.validate('headers.' .. role, o.headers[role], require('acp_agent.header').check)
+    end
+  end
   vim.validate('markdown.highlight', o.markdown.highlight, function(v)
     return v == 'treesitter' or v == 'syntax' or v == 'auto'
   end, "'treesitter', 'syntax' or 'auto'")

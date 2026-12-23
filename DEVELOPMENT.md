@@ -43,6 +43,7 @@ Facts about the Claude adapter, checked in the source of `claude-agent-acp` **0.
 | `config.lua` | Defaults and `setup()` (lists and `agents` replace the defaults instead of being merged; `validate()` checks the options). A profile has `label`, `title`, `cmd`, `env`, `session_meta` and optionally `dir` and `format`. `config.data_path(name)` is a file in `data_dir` (history, trust, usage). `config.session_dir(name)` gives a profile's folder for session files (see "Session files"). `config.agent_env(profile)` builds an agent's environment (see "Agent environment"). |
 | `keymaps.lua` | Global keymaps (`prefix` .. key per action): `defaults()` at startup from `plugin/acp_agent.lua`, `create()` from `setup()`. |
 | `profiles.lua` | `profiles.claude(opts)` builds a Claude profile (`label`, `config_dir`, `cmd`, `env`, `append_system_prompt`, `allowed_tools`, `dir`, `format`); `safe_nvim_tools` and `system_hint` are its defaults. |
+| `header.lua` | Text of the turn headers: replaces `%model%` and the like in the `headers` templates (`text()`), and checks templates for `config.validate()` (`check()`). |
 | `statusline.lua` | Statusline helpers: `data()` (raw values of `session.current()`) and text helpers built on it (`model()`, `mode()`, `activity()`, `context()`, `limits()`, `usage()`, `parts()`, `render()`, …), `%` escaped, `''` when empty. Each helper computes only the fields it shows (`lazy()`: a field is computed when first read); within one `parts()`/`render()` call the helpers share them, so a statusline computes each field once. There is no cache across calls: state changes between redraws (an answered question, a new mode) must show on the next one. `data()` stays a plain table with every field, for users. `init.lua`'s `statusline_parts()` and `statusline()` call `parts()` and `render()`. |
 | `health.lua` | `:checkhealth acp_agent`: Neovim version, options, each profile's command, markdown parsers or org-lsp, `rg`/`fd`, the notification backend. |
 | `acp.lua` | `Client`: spawns the agent with `vim.system` (with `clear_env`: `opts.env` is the whole environment) and handles JSON-RPC requests, responses and notifications. Requests from the agent get a `respond(result, err)` callback, which may be called later. Stdout is split into lines (one message each) without copying: the unfinished line is a list of chunks, joined once its newline arrives, and each chunk is searched only from where the last line ended. A message can be megabytes (a whole file in a diff, a long session replayed by `session/load`); joining the buffer on every chunk took 13 s for 3,000 messages plus one 5 MB line in small chunks, now 5 ms. |
@@ -76,7 +77,7 @@ Facts about the Claude adapter, checked in the source of `claude-agent-acp` **0.
 
 **A turn (`Session:run_turn`):**
 1. On the first turn, `chat:create_file()` names the buffer, writes the file header (`#+keyword:` lines) and saves. The file name comes from the session's title (see "Renaming").
-2. The `You` and `<Title>` turn headers (`format.heading`: `* You [YYYY-MM-DD Day HH:MM]`) are appended and `session/prompt` is sent.
+2. The turn headers (`header.lua`, by default `* You [YYYY-MM-DD Day HH:MM]` and `* <Title> (<model> <effort>) [...]`) are appended and `session/prompt` is sent.
 3. While the turn runs, `session/update` notifications are dispatched in `handle_update`:
    - `agent_message_chunk` is appended to the transcript.
    - `tool_call` and `tool_call_update` go to the statusline. Agent text after a tool call starts a new paragraph.
@@ -86,7 +87,7 @@ Facts about the Claude adapter, checked in the source of `claude-agent-acp` **0.
 
 **Resume:** reconnects with `session/load`.
 1. The replayed messages are collected in `self.replay`.
-2. `apply_replay` appends the turns that come after `self.turns`. `self.turns` is the count of `You` headers in the transcript (`format.turn_pattern`).
+2. `apply_replay` appends the turns that come after `self.turns`. `self.turns` is the `turns` field of the file header, updated with every prompt (`Session:set_turns`); prompt headers can't be counted, since `headers.user` can be any text and may change between sessions. Files without the field have default headers, which are counted (`format.turn_pattern`).
 
 So work done in the Claude CLI (`claude --resume <id>`, with the session closed in Neovim) shows up in the file, and nothing is duplicated.
 
@@ -282,6 +283,7 @@ The rest of the code relies on this layout, shown here for org (`format/org.lua`
 #+session_id: <uuid>
 #+cwd: /path
 #+created: 2026-11-27T15:30:07
+#+turns: 1                       (prompts in the file; resume uses it)
 #+startup: showeverything
 
 * Plan [2026-11-27 Fri 15:31] · revision 2 [2026-11-27 Fri 15:40]    (only when a plan was proposed; see "Plans")
@@ -292,7 +294,7 @@ The rest of the code relies on this layout, shown here for org (`format/org.lua`
 
 prompt text (written in org: the prompt buffer is org too)
 
-* Claude [2026-11-27 Fri 15:30]
+* Claude (Opus 5.6 Medium) [2026-11-27 Fri 15:30]
 
 reply text, converted from markdown
 
@@ -307,6 +309,7 @@ reply text, converted from markdown
 - `chat:append_text(text)` adds text at the end. It is collected and written by `Chat:flush_text()` at most every 50 ms; `Chat:modify()` and `Chat:save()` flush it first, so the order of writes is kept. Every buffer change costs work (it was a treesitter reparse with markdown transcripts), and chunks come in bursts: per-chunk writes lagged input by ~45 ms on average (worst ~0.8 s) at 100 chunks/s; batched it was ~1.5 ms (worst ~26 ms).
 - All transcript changes go through `chat:modify(fn)`. It turns `modifiable` on for the change, refreshes the spinner, and keeps the chat window at the end while it follows (`keep_following`).
 - Streaming goes through `chat.stream`: the format's converter (`format.converter()`), the raw text of the line not finished yet, and how many buffer lines its conversion takes at the end. Finished lines are converted once (`:line`), the unfinished one is redone on every flush (`:preview`, which leaves the converter's state alone). `Chat:finish_stream()` converts the last line for good and closes open blocks (`:finish`); `append_block` calls it first, and so does the end of a turn.
+- The text of the turn headers comes from `header.lua`: the `headers` option's templates, else the format's `headers`.
 - Turns copied from the Claude CLI on resume use `* You (native)` / `* Claude (native)`. `apply_replay` collects each message's chunks in a list and joins them once (appending to a string copied it every time: quadratic in a long reply).
 
 ## Tables

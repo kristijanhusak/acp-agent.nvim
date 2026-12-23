@@ -105,7 +105,7 @@ return {
     t.eq(tables.format(rows, { prefix = '', style = 'markdown' }), done)
   end,
   ['turn pattern matches headings'] = function()
-    assert(md.heading('You', md.now()):match(md.turn_pattern))
-    assert(org.heading('You', org.now()):match(org.turn_pattern))
+    assert(md.heading('You · ' .. md.now()):match(md.turn_pattern))
+    assert(org.heading('You ' .. org.now()):match(org.turn_pattern))
   end,
 }
